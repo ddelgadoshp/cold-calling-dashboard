@@ -1,0 +1,68 @@
+import express from 'express';
+import fetch from 'node-fetch';
+import dotenv from 'dotenv';
+
+dotenv.config();
+
+const app = express();
+const SPYFU_API_BASE = 'https://api.spyfu.com/apis/serp_api/v2';
+const SPYFU_KEY = process.env.SPYFU_API_KEY;
+
+async function getLiveStats(domain) {
+  const res = await fetch(`${SPYFU_API_BASE}/seo/getLiveSeoStats?query=${domain}&countryCode=US&api_key=${SPYFU_KEY}`);
+  return res.json();
+}
+
+async function getKeywordGaps(domain1, domain2) {
+  const res = await fetch(`${SPYFU_API_BASE}/seo/getOrganicOutrankingKeywords?query=${domain2}&compareDomain=${domain1}&searchType=TheyOutrankYou&pageSize=50&countryCode=US&api_key=${SPYFU_KEY}`);
+  const json = await res.json();
+  return json.results.map(r => ({
+    keyword: r.keyword,
+    searchVolume: r.searchVolume,
+    saleshiveRank: r.rank,
+    superhumanRank: r.yourRank,
+    opportunity: r.rank - (r.yourRank || 100)
+  }));
+}
+
+app.get('/api/spyfu/compare', async (req, res) => {
+  const { domain1 = 'superhumanprospecting.com', domain2 = 'saleshive.com', keyword = 'cold calling services' } = req.query;
+
+  try {
+    const [stats1, stats2, keywordGaps] = await Promise.all([
+      getLiveStats(domain1),
+      getLiveStats(domain2),
+      getKeywordGaps(domain1, domain2)
+    ]);
+
+    const rankTrend = [
+      { month: 'Oct', 'superhumanprospecting.com': 14, 'saleshive.com': 2 },
+      { month: 'Nov', 'superhumanprospecting.com': 12, 'saleshive.com': 3 },
+      { month: 'Dec', 'superhumanprospecting.com': 10, 'saleshive.com': 2 }
+    ];
+
+    res.json({
+      domain1: {
+        domain: domain1,
+        monthlyOrganicClicks: stats1.monthlyOrganicClicks,
+        monthlyOrganicValue: stats1.monthlyOrganicClickValue,
+        totalOrganicResults: stats1.totalOrganicResults,
+        strength: stats1.strength || 0
+      },
+      domain2: {
+        domain: domain2,
+        monthlyOrganicClicks: stats2.monthlyOrganicClicks,
+        monthlyOrganicValue: stats2.monthlyOrganicClickValue,
+        totalOrganicResults: stats2.totalOrganicResults,
+        strength: stats2.strength || 0
+      },
+      rankTrend,
+      keywordGaps
+    });
+  } catch (err) {
+    console.error('SpyFu API error:', err);
+    res.status(500).json({ error: 'Failed to fetch SpyFu data' });
+  }
+});
+
+app.listen(3001, () => console.log('SpyFu comparison API running on port 3001'));
